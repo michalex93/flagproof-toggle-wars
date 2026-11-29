@@ -1,0 +1,19 @@
+{
+  "name": "flagproof",
+  "version": "0.2.0",
+  "description": "Read-only Flagsmith rollout attribution audit",
+  "scripts": {
+    "test": "node --test",
+    "start": "node server.mjs",
+    "live": "node live.mjs",
+    "judge": "node judge.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "UNLICENSED",
+  "type": "module",
+  "dependencies": {
+    "@flagsmith/nodejs": "9.1.0"
+  },
+  "private": true
+}

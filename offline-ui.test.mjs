@@ -1,0 +1,52 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import vm from 'node:vm';
+
+test('offline script renders captured counts, resets review, and exports only safe receipts',async()=>{
+ const html=await readFile(new URL('./FlagProof-offline.html',import.meta.url),'utf8');
+ const elements=new Map(),downloads=[],created=[];
+ const element=()=>({dataset:{},children:[],hidden:false,textContent:'',setAttribute(n,v){this[n]=v},append(...x){this.children.push(...x)},replaceChildren(...x){this.children=x},click(){}});
+ const get=id=>{if(!elements.has(id))elements.set(id,element());return elements.get(id)};
+ const modes=['broken','clean','swap','honest','stale'].map(mode=>({...element(),dataset:{mode}}));
+ get('saved-replays').textContent=html.match(/id="saved-replays">(.*?)<\/script>/s)[1];
+ const body=[...html.matchAll(/<script>(.*?)<\/script>/gs)][0][1];
+ const createElement=()=>{const e=element();created.push(e);return e};
+ vm.runInNewContext(body,{document:{getElementById:get,querySelectorAll:()=>modes,createElement},URL:{createObjectURL:b=>{downloads.push(b);return 'blob:demo'},revokeObjectURL(){}},Blob,Date,String,setTimeout:()=>{},fetch:()=>assert.fail('offline page must not call the network')});
+ const cells=()=>get('rows').children.map(r=>r.children.map(c=>c.textContent));
+ const savedName=()=>created.filter(e=>e.download).at(-1).download;
+ assert.equal(get('status').textContent,'Block the rollout');
+ assert.equal(cells()[1][2],'5 (5%)');
+ assert.equal(cells()[1][3],'25 (25%)');
+ assert.equal(get('review').hidden,true);
+ // Flagsmith's own readout is shown, and FlagProof says not to act on it.
+ const brokenReadout=get('readout').textContent;
+ assert.match(brokenReadout,/−80% lift, 0% chance to win\. Don't act on it/);
+ await modes[3].onclick();
+ assert.equal(get('status').textContent,'Identity audit passed');
+ assert.equal(cells()[1][2],cells()[1][3]);
+ // Same Flagsmith readout as the broken run, different decision, and the person still decides.
+ assert.equal(get('readout').textContent.split('. ')[0],brokenReadout.split('. ')[0]);
+ assert.match(get('readout').textContent,/release owner's call/);
+ get('review').onclick();
+ assert.match(get('review-state').textContent,/No flag was changed/);
+ get('export').onclick();
+ const reviewed=JSON.parse(await downloads.at(-1).text());
+ assert.equal(reviewed.review.localOnly,true);
+ assert.equal(reviewed.source,'SAVED_SNAPSHOT');
+ assert.equal(savedName(),'flagproof-receipt-experiment-12-pass.json');
+ await modes[4].onclick();
+ assert.match(get('status').textContent,/Wait/);
+ assert.equal(get('review').hidden,true);
+ assert.match(get('readout').textContent,/Not compared yet/);
+ get('export').onclick();
+ const saved=await downloads.at(-1).text();
+ assert.equal(JSON.parse(saved).outcome,'WAIT');
+ assert.equal(JSON.parse(saved).control,'LATER_LEDGER_CUTOFF_ON_STABLE_CAPTURE');
+ assert.equal(savedName(),'flagproof-receipt-experiment-10-wait.json');
+ assert.doesNotMatch(saved,/qa-order|order_fp|environmentKey|"review"/);
+ await modes[2].onclick();
+ assert.equal(get('status').textContent,'Block the rollout');
+ assert.equal(cells()[1][2],cells()[1][3]);
+ assert.match(get('readout').textContent,/Don't act on it/);
+});

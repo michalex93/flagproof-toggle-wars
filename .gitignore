@@ -1,0 +1,7 @@
+node_modules/
+.env
+.env.*
+evidence/*
+!evidence/provider-results.json
+!evidence/*-ledger.json
+!evidence/*-snapshot.json
